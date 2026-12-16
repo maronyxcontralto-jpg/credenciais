@@ -1,0 +1,81 @@
+// Pesquisa instantânea (local, sobre a lista sincronizada)
+export function fold(s) {
+  return String(s ?? '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function buildIndex(reg) {
+  return {
+    names: fold(reg.adults_names),
+    minors: fold(reg.minors_names),
+    email: fold(reg.email),
+    number: reg.reg_number != null ? String(reg.reg_number) : '',
+    code: fold(reg.manual_code),
+    type: fold(reg.reg_type),
+  }
+}
+
+const wordStart = (hay, tok) => hay.startsWith(tok) || hay.includes(' ' + tok) || /[,;.\/&+-]/.test(hay) && new RegExp('[\\s,;./&+-]' + tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(hay)
+
+/**
+ * Devolve inscrições que contêm TODOS os termos (em qualquer campo),
+ * ordenadas por relevância. "12" encontra o nº 12 em primeiro lugar.
+ */
+export function searchRegistrations(list, query, limit = 30) {
+  const q = fold(query)
+  if (!q) return []
+  const tokens = q.split(' ').filter(Boolean)
+  const numericQuery = /^#?\d+$/.test(q) ? q.replace('#', '') : null
+  const out = []
+  for (const reg of list) {
+    const ix = reg._ix || (reg._ix = buildIndex(reg))
+    const all = `${ix.names} | ${ix.minors} | ${ix.email} | ${ix.number} | ${ix.code}`
+    let ok = true, score = 0
+    for (const t of tokens) {
+      if (!all.includes(t)) { ok = false; break }
+      if (ix.number === t || ix.code === t || ix.code.replace('-', '') === t) score += 1000
+      if (ix.email === t) score += 500
+      if (wordStart(ix.names, t)) score += 40
+      else if (ix.names.includes(t)) score += 15
+      if (wordStart(ix.minors, t)) score += 20
+      if (ix.email.startsWith(t)) score += 25
+    }
+    if (!ok) continue
+    if (numericQuery && ix.number === numericQuery) score += 5000
+    if (reg.status === 'cancelled') score -= 5
+    if (reg.adults_total + reg.minors_total > 0 && reg.adults_checked + reg.minors_checked >= reg.adults_total + reg.minors_total) score -= 30
+    out.push({ reg, score })
+  }
+  out.sort((a, b) => b.score - a.score || (a.reg.reg_number ?? 1e9) - (b.reg.reg_number ?? 1e9))
+  return out.slice(0, limit).map((x) => x.reg)
+}
+
+export function regState(r) {
+  const total = r.adults_total + r.minors_total
+  const done = r.adults_checked + r.minors_checked
+  if (r.status === 'cancelled') return 'cancelled'
+  if (total > 0 && done >= total) return 'complete'
+  if (done > 0) return 'partial'
+  return 'pending'
+}
+
+export const STATE_LABEL = { pending: 'Pendente', partial: 'Parcial', complete: 'Completa', cancelled: 'Cancelada', review: 'Em revisão' }
+
+export const FLAG_LABEL = {
+  adults_count_missing: 'Nº de adultos em falta',
+  adults_names_missing: 'Nomes de adultos em falta',
+  names_suspicious: 'Nomes inválidos',
+  minors_count_missing: 'Indica menores mas sem quantidade',
+  minors_names_missing: 'Nomes de menores em falta',
+  minors_inconsistent: 'Responde "Não" a menores mas indica quantidade',
+  qty_changed: 'Quantidade alterada na importação',
+  qty_below_checked: 'Excel indica menos pessoas do que as já credenciadas',
+  import_conflict: 'Conflito na importação',
+  missing_from_file: 'Deixou de constar no Excel (possível cancelamento)',
+  possible_duplicate: 'Possível duplicado',
+}
+
+export const regLabel = (r) => (r.source === 'manual' ? r.manual_code : `Nº ${r.reg_number}`)

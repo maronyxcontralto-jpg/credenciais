@@ -1,0 +1,79 @@
+// SIMULADOR APENAS PARA TESTES VISUAIS (não é usado em produção)
+import rows from './rows.fixture.json'
+export { OpError, toOpError, newOpId } from '../../src/lib/supabase.real.js'
+import { toOpError, OpError } from '../../src/lib/supabase.real.js'
+export const configMissing = false
+const EV = 'ev1'
+const now = () => new Date().toISOString()
+const role = () => localStorage.getItem('mockRole') || 'admin'
+const db = {
+  events: [{ id: EV, slug: 'natal', name: 'Concerto de Natal com Diogo Piçarra', tagline: 'A Energia de Alcântara sente-se quando estamos juntos', event_date: '2026-12-17', start_time: '16:30:00', end_time: '20:00:00', location: 'Pavilhão Desportivo da Ajuda', capacity: 1200, alert_thresholds: [80, 95], data_version: 1, settings: {},
+    theme: { colors: { primary: '#004E3F', accent: '#E96B00', secondary: '#6E0C06', light: '#A8D2B3' }, logos: [{ src: '/events/natal-alcantara-2026/fundacao-galp.png', alt: 'Fundação Galp' }, { src: '/events/natal-alcantara-2026/jf-alcantara.png', alt: 'JF Alcântara' }], font: 'Ping L' } }],
+  registrations: rows.map((r, i) => ({ id: 'r' + r.number, event_id: EV, reg_number: r.number, source: 'import', reg_type: r.reg_type, email: r.email, adults_names: r.adults_names, minors_names: r.minors_names, has_minors: r.has_minors,
+    adults_total: r.adults_total || 0, minors_total: r.minors_total || 0, adults_checked: 0, minors_checked: 0, status: 'active',
+    review_flags: (r.has_minors === 'Sim' && !r.minors_total) ? ['minors_count_missing'] : [], in_last_import: true, original: r.original, updated_at: now(), created_at: now() })),
+  checkins: [], movements: [], imports: [], registration_changes: [],
+}
+// estado inicial variado
+const pre = (n, a, m) => { const r = db.registrations.find((x) => x.reg_number === n); r.adults_checked = a; r.minors_checked = m; db.checkins.push({ id: db.checkins.length + 1, event_id: EV, registration_id: r.id, kind: 'checkin', adults: a, minors: m, operator_name: 'Ana (posto 1)', created_at: new Date(Date.now() - (60 - n) * 60000).toISOString() }) }
+for (let n = 1; n <= 40; n++) { const r = db.registrations.find((x) => x.reg_number === n); pre(n, r.adults_total, r.minors_total) }
+pre(54, 2, 1)
+db.registrations.find((x) => x.reg_number === 60).status = 'cancelled'
+const users = { admin: { id: 'u1', email: 'admin@teste.pt' }, operator: { id: 'u2', email: 'operador@teste.pt' } }
+let listeners = []
+const session = () => (localStorage.getItem('mockLogged') === '0' ? null : { user: users[role()], access_token: 't' })
+function q(table) {
+  let data = [...(db[table] || [])], single = false
+  const api = {
+    select() { return api }, eq(k, v) { data = data.filter((r) => r[k] === v || (k === 'id' && r.id === v)); return api }, order() { return api }, limit(n) { data = data.slice(0, n); return api },
+    range(a, b) { data = data.slice(a, b + 1); return api }, single() { single = true; return api }, maybeSingle() { single = true; return api },
+    then(res) { if (table === 'profiles') return res({ data: { id: users[role()].id, email: users[role()].email, full_name: role() === 'admin' ? 'Admin Teste' : 'Operador Teste', is_superadmin: role() === 'admin' }, error: null })
+      if (table === 'event_members') return res({ data: [{ event_id: EV, role: role(), can_add_manual: role() === 'admin', can_correct: role() === 'admin', can_edit_names: true, is_active: true, events: db.events[0] }], error: null })
+      return res({ data: single ? data[0] : JSON.parse(JSON.stringify(data)), error: null }) },
+  }
+  return api
+}
+const fail = (m) => { throw new Error(m) }
+const rpcs = {
+  do_checkin({ p_registration, p_adults, p_minors, p_full }) {
+    const r = db.registrations.find((x) => x.id === p_registration)
+    if (r.status === 'cancelled') fail('CANCELLED: Esta inscrição está cancelada.')
+    if (r.adults_checked >= r.adults_total && r.minors_checked >= r.minors_total) fail('ALREADY_COMPLETE: Inscrição já totalmente credenciada.')
+    const a = p_full ? r.adults_total - r.adults_checked : p_adults, m = p_full ? r.minors_total - r.minors_checked : p_minors
+    if (r.adults_checked + a > r.adults_total || r.minors_checked + m > r.minors_total) fail('EXCEEDS: excede')
+    r.adults_checked += a; r.minors_checked += m; r.updated_at = now()
+    db.checkins.push({ id: db.checkins.length + 1, event_id: EV, registration_id: r.id, kind: 'checkin', adults: a, minors: m, operator_name: 'Teste', created_at: now() })
+    return { ok: true, adults: a, minors: m, registration: { ...r } }
+  },
+  add_manual_registration({ p_data, p_checkin_now }) {
+    const r = { id: 'm' + Date.now(), event_id: EV, source: 'manual', manual_code: 'L-00' + (db.registrations.filter((x) => x.source === 'manual').length + 1), ...p_data, adults_checked: p_checkin_now ? p_data.adults_total : 0, minors_checked: p_checkin_now ? p_data.minors_total : 0, status: 'active', review_flags: [], updated_at: now() }
+    db.registrations.push(r); return { ok: true, registration: r }
+  },
+  update_registration_names({ p_registration, p_adults_names, p_minors_names }) {
+    const r = db.registrations.find((x) => x.id === p_registration); r.adults_names = p_adults_names; r.minors_names = p_minors_names; r.updated_at = now(); return { ok: true, registration: { ...r } }
+  },
+  list_members() { return [{ user_id: 'u1', email: 'admin@teste.pt', full_name: 'Admin Teste', role: 'admin', can_add_manual: true, can_correct: true, is_active: true }, { user_id: 'u2', email: 'operador@teste.pt', full_name: 'Operador Posto 2', role: 'operator', can_add_manual: false, can_correct: false, is_active: true }] },
+  import_registrations({ p_rows }) {
+    return { dry_run: true, summary: { rows: p_rows.length, new: 3, updated: 5, unchanged: p_rows.length - 9, conflicts: 1, dup_numbers: 0, invalid: 0, qty_changed: 2, below_checked: 1, reappeared: 0, duplicates: 15, newly_missing: 1, missing_total: 1, checkin_operations: db.checkins.length, people_checked: 120, registrations_with_checkins: 41, total_registrations: 569, total_adults: 1190, total_minors: 271, total_participants: 1461, manual_registrations: 0, flagged: 52 },
+      details: { new: [{ number: 568, names: 'Nova Pessoa', adults: 2, minors: 0 }], updated: [{ number: 10, names: 'X', changed: ['adults_total'], adults: [1, 2], minors: [0, 0], below: false }], conflicts: [{ number: 5, old_email: 'a@x.pt', new_email: 'b@x.pt', old_names: 'Ana Silva', new_names: 'Zacarias Quintela' }], dup_numbers: [], invalid: [], duplicates: [{ refs: ['67', '405'], names: 'joana costa', email: 'pessoa1@exemplo.pt' }], missing: [{ number: 2, names: 'Rita', checked: 1 }], flagged: [{ number: 54, names: 'Costa', flags: ['minors_names_missing'] }] } }
+  },
+}
+export const supabase = {
+  auth: {
+    getSession: async () => ({ data: { session: session() } }),
+    onAuthStateChange: (cb) => { listeners.push(cb); return { data: { subscription: { unsubscribe() {} } } } },
+    signInWithPassword: async () => { localStorage.setItem('mockLogged', '1'); listeners.forEach((l) => l('SIGNED_IN', session())); return { error: null } },
+    signOut: async () => { localStorage.setItem('mockLogged', '0'); listeners.forEach((l) => l('SIGNED_OUT', null)); return {} },
+  },
+  from: q,
+  rpc(fn, args) { const p = { abortSignal() { return p }, then(res) { try { res({ data: JSON.parse(JSON.stringify(rpcs[fn](args))), error: null }) } catch (e) { res({ data: null, error: e }) } } }; return p },
+  channel() { const c = { on() { return c }, subscribe(cb) { setTimeout(() => cb('SUBSCRIBED'), 50); return c } }; return c },
+  removeChannel() {},
+}
+export async function rpc(fn, args) {
+  await new Promise((r) => setTimeout(r, 250)) // latência simulada
+  if (localStorage.getItem('mockOffline') === '1') throw toOpError(new TypeError('Failed to fetch'))
+  const { data, error } = await supabase.rpc(fn, args)
+  if (error) throw toOpError(error)
+  return data
+}
