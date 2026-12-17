@@ -5,37 +5,13 @@ import { FLAG_LABEL, regLabel, regState } from '../lib/search.js'
 import { ReviewBadge, SourceBadge, StateBadge, Stepper } from './ui.jsx'
 import HistoryModal from './HistoryModal.jsx'
 import NameModal from './NameModal.jsx'
+import ParticipantPanel, { GroupSummary } from './ParticipantPanel.jsx'
 
 export default function RegistrationCard({ reg, onDone, autoFocusRef, hideMinors }) {
-  const { upsertLocal, member, connection } = useEvent()
+  const { member, connection, participantsMode } = useEvent()
   const st = regState(reg)
-  const remA = reg.adults_total - reg.adults_checked
-  const remM = reg.minors_total - reg.minors_checked
-  const rem = remA + remM
-  const [partial, setPartial] = useState(false)
-  const [a, setA] = useState(remA)
-  const [m, setM] = useState(remM)
-  const [op, setOp] = useState(null) // { opId, args, status, error }
   const [history, setHistory] = useState(false)
   const [editNames, setEditNames] = useState(false)
-
-  const send = async (args) => {
-    const reuse = op?.status === 'error' && op.network && JSON.stringify(op.args) === JSON.stringify(args)
-    const attempt = reuse ? op : { opId: newOpId(), args }
-    setOp({ ...attempt, status: 'sending' })
-    try {
-      const res = await rpc('do_checkin', { p_registration: reg.id, ...attempt.args, p_client_op: attempt.opId })
-      upsertLocal(res.registration)
-      setOp(null); setPartial(false)
-      onDone?.({ reg: res.registration, adults: res.adults ?? attempt.args.p_adults, minors: res.minors ?? attempt.args.p_minors, replayed: res.replayed })
-    } catch (e) {
-      setOp({ ...attempt, status: 'error', error: e.message, network: e.network })
-    }
-  }
-  const full = () => send({ p_full: true, p_adults: 0, p_minors: 0 })
-  const confirmPartial = () => send({ p_full: false, p_adults: a, p_minors: m })
-  const sending = op?.status === 'sending'
-  const blocked = st === 'cancelled' || st === 'complete'
 
   return (
     <article className={`card reg-card state-${st}`} aria-label={`Inscrição ${regLabel(reg)}`}>
@@ -52,22 +28,7 @@ export default function RegistrationCard({ reg, onDone, autoFocusRef, hideMinors
       {reg.email && <div className="reg-email">{reg.email}</div>}
       {reg.notes && <div className="reg-notes">📝 {reg.notes}</div>}
 
-      <div className="counts" role="table" aria-label="Participantes">
-        <div className="count-col" role="row">
-          <span className="count-label" role="cell">Adultos</span>
-          <span className="count-val" role="cell"><b>{reg.adults_checked}</b> / {reg.adults_total}</span>
-          <span className="count-sub" role="cell">{remA > 0 ? `${remA} por entrar` : 'todos entraram'}</span>
-        </div>
-        <div className="count-col" role="row">
-          <span className="count-label" role="cell">Menores</span>
-          <span className="count-val" role="cell"><b>{reg.minors_checked}</b> / {reg.minors_total}</span>
-          <span className="count-sub" role="cell">{reg.minors_total === 0 ? 'nenhum inscrito' : remM > 0 ? `${remM} por entrar` : 'todos entraram'}</span>
-        </div>
-        <div className={`count-col count-pend ${rem === 0 ? 'zero' : ''}`} role="row">
-          <span className="count-label" role="cell">Pendentes</span>
-          <span className="count-val big" role="cell">{rem}</span>
-        </div>
-      </div>
+      {participantsMode ? <GroupSummary reg={reg} /> : <QuantityCounts reg={reg} />}
 
       {reg.review_flags?.length > 0 && (
         <div className="alert alert-warn small">
@@ -75,9 +36,85 @@ export default function RegistrationCard({ reg, onDone, autoFocusRef, hideMinors
           {reg.review_flags.includes('minors_count_missing') && <> — os menores só podem ser credenciados depois de um administrador corrigir a quantidade.</>}
         </div>
       )}
-      {st === 'complete' && <div className="alert alert-done"><b>✓ Inscrição já totalmente credenciada.</b> Não registe nova entrada.{(member.canCorrect) && ' Se foi um erro, use "Corrigir".'}</div>}
+      {st === 'complete' && <div className="alert alert-done"><b>✓ Todos os participantes desta inscrição já entraram.</b> Não registe nova entrada.{(member.canCorrect) && ' Se foi um erro, use "Anular".'}</div>}
       {st === 'cancelled' && <div className="alert alert-bad"><b>✕ Inscrição cancelada.</b> Contacte a organização.</div>}
 
+      {participantsMode
+        ? <ParticipantPanel reg={reg} hideMinors={hideMinors} onDone={onDone} autoFocusRef={autoFocusRef} />
+        : <QuantityActions reg={reg} onDone={onDone} autoFocusRef={autoFocusRef} />}
+
+      <div className="reg-foot">
+        {member.canEditNames && <button className="link-btn" onClick={() => setEditNames(true)}>✎ Alterar nomes da inscrição</button>}
+        {(member.canCorrect || reg.adults_checked + reg.minors_checked > 0) && (
+          <button className="link-btn" onClick={() => setHistory(true)}>
+            {member.canCorrect ? 'Histórico / Corrigir' : 'Ver histórico'}
+          </button>
+        )}
+        {connection === 'offline' && <span className="muted small">Sem ligação — as entradas não serão registadas.</span>}
+      </div>
+      {history && <HistoryModal reg={reg} onClose={() => setHistory(false)} />}
+      {editNames && <NameModal reg={reg} hideMinors={hideMinors} onClose={() => setEditNames(false)} />}
+    </article>
+  )
+}
+
+// ---------- Modo de reserva: credenciação por quantidade (antes da migração 006) ----------
+function QuantityCounts({ reg }) {
+  const remA = reg.adults_total - reg.adults_checked
+  const remM = reg.minors_total - reg.minors_checked
+  const rem = remA + remM
+  return (
+    <div className="counts" role="table" aria-label="Participantes">
+      <div className="count-col" role="row">
+        <span className="count-label" role="cell">Adultos</span>
+        <span className="count-val" role="cell"><b>{reg.adults_checked}</b> / {reg.adults_total}</span>
+        <span className="count-sub" role="cell">{remA > 0 ? `${remA} por entrar` : 'todos entraram'}</span>
+      </div>
+      <div className="count-col" role="row">
+        <span className="count-label" role="cell">Menores</span>
+        <span className="count-val" role="cell"><b>{reg.minors_checked}</b> / {reg.minors_total}</span>
+        <span className="count-sub" role="cell">{reg.minors_total === 0 ? 'nenhum inscrito' : remM > 0 ? `${remM} por entrar` : 'todos entraram'}</span>
+      </div>
+      <div className={`count-col count-pend ${rem === 0 ? 'zero' : ''}`} role="row">
+        <span className="count-label" role="cell">Pendentes</span>
+        <span className="count-val big" role="cell">{rem}</span>
+      </div>
+    </div>
+  )
+}
+
+function QuantityActions({ reg, onDone, autoFocusRef }) {
+  const { upsertLocal } = useEvent()
+  const st = regState(reg)
+  const remA = reg.adults_total - reg.adults_checked
+  const remM = reg.minors_total - reg.minors_checked
+  const rem = remA + remM
+  const [partial, setPartial] = useState(false)
+  const [a, setA] = useState(remA)
+  const [m, setM] = useState(remM)
+  const [op, setOp] = useState(null) // { opId, args, status, error }
+
+  const send = async (args) => {
+    const reuse = op?.status === 'error' && op.network && JSON.stringify(op.args) === JSON.stringify(args)
+    const attempt = reuse ? op : { opId: newOpId(), args }
+    setOp({ ...attempt, status: 'sending' })
+    try {
+      const res = await rpc('do_checkin', { p_registration: reg.id, ...attempt.args, p_client_op: attempt.opId })
+      upsertLocal(res.registration)
+      setOp(null); setPartial(false)
+      const n = (res.adults ?? attempt.args.p_adults ?? 0) + (res.minors ?? attempt.args.p_minors ?? 0)
+      onDone?.({ reg: res.registration, n, names: [], replayed: res.replayed })
+    } catch (e) {
+      setOp({ ...attempt, status: 'error', error: e.message, network: e.network })
+    }
+  }
+  const full = () => send({ p_full: true, p_adults: 0, p_minors: 0 })
+  const confirmPartial = () => send({ p_full: false, p_adults: a, p_minors: m })
+  const sending = op?.status === 'sending'
+  const blocked = st === 'cancelled' || st === 'complete'
+
+  return (
+    <>
       {op?.status === 'error' && (
         <div className="alert alert-bad" role="alert">
           <b>Não registado.</b> {op.error}
@@ -108,17 +145,6 @@ export default function RegistrationCard({ reg, onDone, autoFocusRef, hideMinors
         </div>
       ))}
 
-      <div className="reg-foot">
-        {member.canEditNames && <button className="link-btn" onClick={() => setEditNames(true)}>✎ Alterar nome</button>}
-        {(member.canCorrect || reg.adults_checked + reg.minors_checked > 0) && (
-          <button className="link-btn" onClick={() => setHistory(true)}>
-            {member.canCorrect ? 'Histórico / Corrigir' : 'Ver histórico'}
-          </button>
-        )}
-        {connection === 'offline' && <span className="muted small">Sem ligação — as entradas não serão registadas.</span>}
-      </div>
-      {history && <HistoryModal reg={reg} onClose={() => setHistory(false)} />}
-      {editNames && <NameModal reg={reg} hideMinors={hideMinors} onClose={() => setEditNames(false)} />}
-    </article>
+    </>
   )
 }

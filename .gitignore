@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.xlsx
+*.xls
+!test-data/inscricoes_TESTE_anonimizado.xlsx
+.netlify/

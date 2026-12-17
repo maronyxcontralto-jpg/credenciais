@@ -5,6 +5,7 @@ import { FLAG_LABEL, regLabel, regState, searchRegistrations } from '../lib/sear
 import { Field, Modal, ReviewBadge, SourceBadge, StateBadge, nf } from '../components/ui.jsx'
 import HistoryModal from '../components/HistoryModal.jsx'
 import ManualModal from '../components/ManualModal.jsx'
+import GroupModal from '../components/GroupModal.jsx'
 import { useToast } from '../components/Toast.jsx'
 
 const FILTERS = [
@@ -13,7 +14,8 @@ const FILTERS = [
 ]
 
 export default function Registrations() {
-  const { list } = useEvent()
+  const { list, participantsMode } = useEvent()
+  const [group, setGroup] = useState(null)
   const [filter, setFilter] = useState('all')
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState(null)
@@ -54,7 +56,7 @@ export default function Registrations() {
                 <td className="num">{r.adults_checked}/{r.adults_total}</td>
                 <td className="num">{r.minors_checked}/{r.minors_total}</td>
                 <td><div className="badges"><StateBadge reg={r} /><ReviewBadge reg={r} /><SourceBadge reg={r} />{!r.in_last_import && r.source === 'import' && <span className="badge badge-cancelled">Fora do Excel</span>}</div></td>
-                <td className="nowrap"><button className="btn btn-small" onClick={() => setEdit(r)}>Editar</button> <button className="btn btn-small btn-ghost" onClick={() => setHist(r)}>Histórico</button></td>
+                <td className="nowrap">{participantsMode && <><button className="btn btn-small btn-secondary" onClick={() => setGroup(r.id)}>Participantes</button> </>}<button className="btn btn-small" onClick={() => setEdit(r)}>Editar</button> <button className="btn btn-small btn-ghost" onClick={() => setHist(r)}>Histórico</button></td>
               </tr>
             ))}
           </tbody>
@@ -63,6 +65,7 @@ export default function Registrations() {
       {rows.length > limit && <button className="btn btn-ghost" onClick={() => setLimit((l) => l + 200)}>Mostrar mais ({nf(rows.length - limit)} restantes)</button>}
       {rows.length === 0 && <p className="muted">Nenhuma inscrição neste filtro.</p>}
       {edit && <EditModal reg={edit} onClose={() => setEdit(null)} />}
+      {group && <GroupModal regId={group} onClose={() => setGroup(null)} />}
       {hist && <HistoryModal reg={hist} onClose={() => setHist(null)} />}
       {manual && <ManualModal onClose={() => setManual(false)} onCreated={() => setManual(false)} />}
     </div>
@@ -92,7 +95,7 @@ function EditModal({ reg: initial, onClose }) {
 
   const save = async (patch, msg) => {
     setBusy(true)
-    try { const res = await rpc('update_registration', { p_registration: reg.id, p_patch: patch }); upsertLocal(res.registration); toast(msg, 'ok'); return true }
+    try { const res = await rpc('update_registration', { p_registration: reg.id, p_patch: patch }); upsertLocal(res.registration, res.participants); toast(msg, 'ok'); return true }
     catch (e) { toast(e.message, 'bad', 7000); return false } finally { setBusy(false) }
   }
   const submit = async (e) => {

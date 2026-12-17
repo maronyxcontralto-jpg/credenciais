@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase.js'
 import { ConnectionPill } from './ui.jsx'
 
 const NAV = [
-  ['/', 'Credenciação'], ['/dashboard', 'Dashboard'], ['/inscricoes', 'Inscrições'], ['/importar', 'Importar Excel'],
+  ['/', 'Credenciação'], ['/participantes', 'Participantes'], ['/dashboard', 'Dashboard'], ['/inscricoes', 'Inscrições'], ['/importar', 'Importar Excel'],
   ['/relatorios', 'Relatórios'], ['/operadores', 'Operadores'], ['/configuracoes', 'Configurações'],
 ]
 
@@ -12,8 +12,9 @@ export default function Layout({ children, canSwitch, onSwitch }) {
   const { event, member, loading, loadError, reload } = useEvent()
   const logos = event?.theme?.logos || []
   const name = member.profile?.full_name || member.profile?.email
+  const nav = member.isAdmin ? NAV : NAV.filter(([to]) => to === '/' || to === '/participantes')
   return (
-    <div className={`app ${member.isAdmin ? "has-tabs" : ""}`}>
+    <div className="app has-tabs">
       <header className="topbar">
         <div className="topbar-row">
           <div className="brand">
@@ -37,9 +38,9 @@ export default function Layout({ children, canSwitch, onSwitch }) {
             </details>
           </div>
         </div>
-        {member.isAdmin && (
+        {(
           <nav className="tabs" aria-label="Áreas">
-            {NAV.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>{label}</NavLink>)}
+            {nav.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>{label}</NavLink>)}
           </nav>
         )}
       </header>

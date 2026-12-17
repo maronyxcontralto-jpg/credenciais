@@ -22,7 +22,7 @@ export default function ManualModal({ initialName = '', onClose, onCreated }) {
         p_event: eventId, p_checkin_now: checkinNow, p_client_op: opId.current,
         p_data: { ...f, adults_total: adults, minors_total: minors },
       })
-      upsertLocal(res.registration)
+      upsertLocal(res.registration, res.participants)
       onCreated?.(res.registration, checkinNow)
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }

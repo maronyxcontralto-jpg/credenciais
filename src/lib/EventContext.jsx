@@ -1,19 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase.js'
-import { buildIndex } from './search.js'
+import { buildIndex, groupParticipants } from './search.js'
 
 const Ctx = createContext(null)
 export const useEvent = () => useContext(Ctx)
 
 const REG_COLS = 'id,event_id,reg_number,manual_code,source,reg_type,email,adults_names,has_minors,minors_names,adults_total,minors_total,adults_checked,minors_checked,status,review_flags,review_note,notes,in_last_import,created_at,updated_at'
+export const PART_COLS = 'id,registration_id,kind,position,name,name_source,legacy,checked_in_at,checked_in_by_name,checkin_id,updated_at'
 
-async function fetchAllRegistrations(eventId) {
+async function fetchPaged(build) {
   const out = []
   const page = 1000
   for (let from = 0; ; from += page) {
-    const { data, error } = await supabase.from('registrations').select(REG_COLS)
-      .eq('event_id', eventId).order('reg_number', { ascending: true, nullsFirst: false })
-      .range(from, from + page - 1)
+    const { data, error } = await build().range(from, from + page - 1)
     if (error) throw error
     out.push(...data)
     if (data.length < page) break
@@ -21,9 +20,21 @@ async function fetchAllRegistrations(eventId) {
   return out
 }
 
+const fetchAllRegistrations = (eventId) => fetchPaged(() => supabase.from('registrations').select(REG_COLS)
+  .eq('event_id', eventId).order('reg_number', { ascending: true, nullsFirst: false }).order('id'))
+
+/** null = a base de dados ainda não tem a tabela de participantes (migração 006 por aplicar) */
+async function fetchAllParticipants(eventId) {
+  try {
+    return await fetchPaged(() => supabase.from('participants').select(PART_COLS).eq('event_id', eventId).order('id'))
+  } catch (e) {
+    if (/participants|relation|schema cache|PGRST20|42P01/i.test(`${e?.code} ${e?.message}`)) return null
+    throw e
+  }
+}
+
 function prep(r) {
   const { original, imported, ...rest } = r
-  rest._ix = buildIndex(rest)
   return rest
 }
 
@@ -39,9 +50,13 @@ export function applyTheme(theme) {
   if (meta && c.primary) meta.setAttribute('content', c.primary)
 }
 
+const newer = (cur, next) => !cur || !cur.updated_at || !next.updated_at || new Date(next.updated_at) >= new Date(cur.updated_at)
+
 export function EventProvider({ eventId, member, children }) {
   const [event, setEvent] = useState(null)
   const [regs, setRegs] = useState(() => new Map())
+  const [parts, setParts] = useState(() => new Map())
+  const [participantsMode, setParticipantsMode] = useState(true)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
   const [rtStatus, setRtStatus] = useState('connecting')
@@ -50,18 +65,25 @@ export function EventProvider({ eventId, member, children }) {
   const [checkinTick, setCheckinTick] = useState(0) // muda quando há check-ins/movimentos novos
   const versionRef = useRef(null)
   const refetchTimer = useRef(null)
+  const rtRef = useRef('connecting')
+  const partsRef = useRef(parts)
+  partsRef.current = parts
+  const healing = useRef(new Map()) // inscrição → hora da última verificação
 
   const reload = useCallback(async () => {
     try {
-      const [{ data: ev, error: e1 }, list] = await Promise.all([
+      const [{ data: ev, error: e1 }, list, plist] = await Promise.all([
         supabase.from('events').select('*').eq('id', eventId).single(),
         fetchAllRegistrations(eventId),
+        fetchAllParticipants(eventId),
       ])
       if (e1) throw e1
       setEvent(ev)
       versionRef.current = ev.data_version
       applyTheme(ev.theme)
       setRegs(new Map(list.map((r) => [r.id, prep(r)])))
+      setParticipantsMode(plist !== null)
+      setParts(new Map((plist || []).map((p) => [p.id, p])))
       setLastSync(new Date())
       setLoadError(null)
     } catch (e) {
@@ -76,8 +98,47 @@ export function EventProvider({ eventId, member, children }) {
     refetchTimer.current = setTimeout(reload, ms)
   }, [reload])
 
+  /** Substitui todos os participantes de uma inscrição (resposta do servidor) */
+  const replaceRegParts = useCallback((regId, arr) => {
+    if (!regId || !Array.isArray(arr)) return
+    setParts((prev) => {
+      const next = new Map(prev)
+      for (const [id, p] of prev) if (p.registration_id === regId) next.delete(id)
+      for (const p of arr) next.set(p.id, prev.get(p.id) && !newer(prev.get(p.id), p) ? prev.get(p.id) : p)
+      return next
+    })
+  }, [])
+
+  const upsertParts = useCallback((arr) => {
+    if (!arr?.length) return
+    setParts((prev) => {
+      let next = null
+      for (const p of arr) {
+        if (!p?.id || !newer(prev.get(p.id), p)) continue
+        next = next || new Map(prev)
+        next.set(p.id, p)
+      }
+      return next || prev
+    })
+    setLastSync(new Date())
+  }, [])
+
+  // Lugares removidos (ex.: total reduzido) não chegam por tempo real: recarrega os desta inscrição
+  const healReg = useCallback(async (regId) => {
+    const last = healing.current.get(regId)
+    if (last && Date.now() - last < 15000) return
+    healing.current.set(regId, Date.now())
+    const { data, error } = await supabase.from('participants').select(PART_COLS).eq('registration_id', regId)
+    if (!error && data) replaceRegParts(regId, data)
+  }, [replaceRegParts])
+
+  const refreshParts = useCallback(async (regId) => {
+    const { data, error } = await supabase.from('participants').select(PART_COLS).eq('registration_id', regId)
+    if (!error && data) replaceRegParts(regId, data)
+  }, [replaceRegParts])
+
   // Atualiza (ou insere) uma inscrição localmente após confirmação do servidor
-  const upsertLocal = useCallback((r) => {
+  const upsertLocal = useCallback((r, participants) => {
     if (!r?.id) return
     setRegs((prev) => {
       const cur = prev.get(r.id)
@@ -86,14 +147,17 @@ export function EventProvider({ eventId, member, children }) {
       next.set(r.id, prep(r))
       return next
     })
+    if (participants) replaceRegParts(r.id, participants)
     setLastSync(new Date())
-  }, [])
+  }, [replaceRegParts])
 
   useEffect(() => {
     reload()
     const ch = supabase.channel(`ev-${eventId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'registrations', filter: `event_id=eq.${eventId}` },
         (p) => { if (p.new?.id) upsertLocal(p.new) })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'participants', filter: `event_id=eq.${eventId}` },
+        (p) => { if (p.new?.id) upsertParts([p.new]) })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'events', filter: `id=eq.${eventId}` },
         (p) => {
           setEvent(p.new); applyTheme(p.new.theme)
@@ -105,7 +169,9 @@ export function EventProvider({ eventId, member, children }) {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'movements', filter: `event_id=eq.${eventId}` },
         () => setCheckinTick((t) => t + 1))
       .subscribe((status) => {
-        setRtStatus(status === 'SUBSCRIBED' ? 'live' : status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' ? 'down' : 'connecting')
+        const s = status === 'SUBSCRIBED' ? 'live' : status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' ? 'down' : 'connecting'
+        rtRef.current = s
+        setRtStatus(s)
         if (status === 'SUBSCRIBED') scheduleReload(50) // ressincroniza após (re)ligação
       })
 
@@ -115,7 +181,14 @@ export function EventProvider({ eventId, member, children }) {
     window.addEventListener('online', goOnline)
     window.addEventListener('offline', goOffline)
     document.addEventListener('visibilitychange', onVisible)
-    const safety = setInterval(() => { if (navigator.onLine) reload() }, 60000) // rede de segurança
+    // Rede de segurança: a cada minuto se o tempo real falhar; a cada 5 minutos se estiver ligado
+    // (menos pedidos em simultâneo ao servidor durante o evento)
+    let ticks = 0
+    const safety = setInterval(() => {
+      ticks++
+      if (!navigator.onLine || document.visibilityState !== 'visible') return
+      if (rtRef.current !== 'live' || ticks % 5 === 0) reload()
+    }, 60000)
 
     return () => {
       supabase.removeChannel(ch)
@@ -125,9 +198,21 @@ export function EventProvider({ eventId, member, children }) {
       clearInterval(safety)
       clearTimeout(refetchTimer.current)
     }
-  }, [eventId, reload, scheduleReload, upsertLocal])
+  }, [eventId, reload, scheduleReload, upsertLocal, upsertParts])
 
-  const list = useMemo(() => [...regs.values()], [regs])
+  // Participantes agrupados por inscrição, com etiquetas ("Convidado 1", …)
+  const byReg = useMemo(() => groupParticipants(parts.values()), [parts])
+
+  // Auto-correção: número de lugares diferente do total da inscrição → recarregar essa inscrição
+  useEffect(() => {
+    if (!participantsMode || loading) return
+    for (const r of regs.values()) {
+      const ps = byReg.get(r.id) || []
+      if (ps.length !== r.adults_total + r.minors_total) healReg(r.id)
+    }
+  }, [regs, byReg, participantsMode, loading, healReg])
+
+  const list = useMemo(() => [...regs.values()].map((r) => ({ ...r, _ix: buildIndex(r, byReg.get(r.id)) })), [regs, byReg])
 
   const stats = useMemo(() => {
     const s = { registrations: 0, adults: 0, minors: 0, adultsIn: 0, minorsIn: 0, complete: 0, partial: 0, pending: 0, manual: 0, cancelled: 0, review: 0 }
@@ -150,6 +235,9 @@ export function EventProvider({ eventId, member, children }) {
 
   const connection = !online ? 'offline' : rtStatus === 'live' ? 'live' : rtStatus === 'down' ? 'degraded' : 'connecting'
 
-  const value = { eventId, event, setEvent, member, list, regs, stats, loading, loadError, reload, upsertLocal, connection, lastSync, checkinTick }
+  const value = {
+    eventId, event, setEvent, member, list, regs, stats, loading, loadError, reload, upsertLocal, connection, lastSync, checkinTick,
+    participantsMode, parts, byReg, replaceRegParts, upsertParts, refreshParts,
+  }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

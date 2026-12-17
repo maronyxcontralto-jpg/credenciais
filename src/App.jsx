@@ -13,6 +13,7 @@ import Reports from './pages/Reports.jsx'
 import Operators from './pages/Operators.jsx'
 import Settings from './pages/Settings.jsx'
 import EventPicker from './pages/EventPicker.jsx'
+import Participants from './pages/Participants.jsx'
 
 const EVENT_KEY = 'cred.selectedEvent'
 
@@ -74,6 +75,7 @@ export default function App() {
         <Layout canSwitch={memberships.length > 1} onSwitch={() => chooseEvent(null)}>
           <Routes>
             <Route path="/" element={<CheckIn />} />
+            <Route path="/participantes" element={<Participants />} />
             {isAdmin && <>
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/inscricoes" element={<Registrations />} />

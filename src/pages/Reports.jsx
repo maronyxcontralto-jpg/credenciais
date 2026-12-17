@@ -18,7 +18,7 @@ export default function Reports() {
       <div className="grid-2">
         <section className="card">
           <h2>Exportação final (Excel)</h2>
-          <p>Ficheiro com as colunas originais do Excel e, para cada inscrição: ID interno, credenciados, pendentes, estado final, horas dos check-ins, operadores, origem e observações. Inclui também as folhas <b>Resumo</b>, <b>Histórico de operações</b> e <b>Saídas e reentradas</b>.</p>
+          <p>Ficheiro com as colunas originais do Excel e, para cada inscrição: ID interno, credenciados, pendentes, estado final, horas dos check-ins, operadores, origem e observações. Inclui também as folhas <b>Participantes</b> (um por linha, com hora de entrada e operador), <b>Resumo</b>, <b>Histórico de operações</b> e <b>Saídas e reentradas</b>.</p>
           <p className="muted small">{nf(stats.registrations)} inscrições · {nf(stats.checkedIn)} credenciados de {nf(stats.participants)}</p>
           <button className="btn btn-primary btn-xl" disabled={!!busy} onClick={() => run('full', (m) => m.exportResults(event))}>{busy === 'full' ? 'A gerar…' : 'Descarregar Excel completo'}</button>
         </section>

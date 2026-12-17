@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useEvent } from '../lib/EventContext.jsx'
-import { searchRegistrations } from '../lib/search.js'
+import { regLabel, searchRegistrations } from '../lib/search.js'
 import RegistrationCard from '../components/RegistrationCard.jsx'
 import ManualModal from '../components/ManualModal.jsx'
 import { nf } from '../components/ui.jsx'
@@ -14,7 +14,7 @@ export default function CheckIn() {
   const firstBtnRef = useRef(null)
   const hideMinors = !!event?.settings?.hide_minors_names
 
-  const searchable = useMemo(() => (hideMinors ? list.map((r) => ({ ...r, _ix: { ...r._ix, minors: '' } })) : list), [list, hideMinors])
+  const searchable = useMemo(() => (hideMinors ? list.map((r) => ({ ...r, _ix: { ...r._ix, minors: '', peopleMinors: '' } })) : list), [list, hideMinors])
   const results = useMemo(() => searchRegistrations(searchable, q, 25), [searchable, q])
   // mostrar sempre a versão mais recente de cada inscrição (tempo real)
   const live = results.map((r) => list.find((x) => x.id === r.id) || r)
@@ -26,12 +26,13 @@ export default function CheckIn() {
     return () => clearTimeout(t)
   }, [success])
 
-  const done = ({ reg, adults, minors, replayed }) => {
-    const n = (adults || 0) + (minors || 0)
+  const done = ({ reg, n, names, replayed }) => {
     const rest = reg.adults_total + reg.minors_total - reg.adults_checked - reg.minors_checked
-    setSuccess({ text: `${n} ${n === 1 ? 'pessoa credenciada' : 'pessoas credenciadas'}`, who: reg.adults_names, rest, replayed })
-    setQ('')
-    requestAnimationFrame(() => inputRef.current?.focus())
+    const who = names?.length ? names.join(', ') : reg.adults_names
+    setSuccess({ text: `${n} ${n === 1 ? 'pessoa credenciada' : 'pessoas credenciadas'}`, who, rest, replayed, label: regLabel(reg) })
+    // inscrição completa → limpa a pesquisa; ainda com pendentes → mantém o grupo visível
+    if (rest <= 0) setQ('')
+    requestAnimationFrame(() => { inputRef.current?.focus(); if (rest > 0) inputRef.current?.select() })
   }
 
   const onKey = (e) => {
@@ -58,7 +59,7 @@ export default function CheckIn() {
       {success && (
         <div className="success-banner" role="status">
           <span className="success-icon" aria-hidden="true">✓</span>
-          <div><b>{success.text}</b>{success.replayed && ' (confirmado)'}<br /><small>{success.who}{success.rest > 0 ? ` · ainda ${success.rest} pendente(s) nesta inscrição` : ' · inscrição completa'}</small></div>
+          <div><b>{success.text}</b>{success.replayed && ' (confirmado)'}<br /><small>{success.label} · {success.who}{success.rest > 0 ? ` · ainda ${success.rest} por credenciar nesta inscrição` : ' · inscrição completa'}</small></div>
         </div>
       )}
 
@@ -74,7 +75,7 @@ export default function CheckIn() {
         {live.length >= 25 && <p className="muted center">A mostrar os 25 resultados mais relevantes — escreva mais letras para afinar.</p>}
         {!q && (
           <div className="hint">
-            <p>Escreva parte de um nome (de qualquer participante do grupo), email ou número de inscrição. Não é preciso carregar em Enter.</p>
+            <p>Escreva parte de um nome (de qualquer participante do grupo, incluindo convidados já identificados), email ou número de inscrição. Não é preciso carregar em Enter.</p>
             <p className="muted small">Atalhos: <kbd>Enter</kbd> vai para o primeiro resultado · <kbd>Esc</kbd> limpa a pesquisa.</p>
             {member.canManual && <button className="btn btn-ghost" onClick={() => setManual(true)}>✚ Inscrição de última hora</button>}
           </div>
@@ -84,7 +85,7 @@ export default function CheckIn() {
       {manual && <ManualModal initialName={/^\d+$/.test(q) ? '' : q} onClose={() => setManual(false)}
         onCreated={(reg, checked) => {
           setManual(false)
-          if (checked) done({ reg, adults: reg.adults_checked, minors: reg.minors_checked })
+          if (checked) done({ reg, n: reg.adults_checked + reg.minors_checked, names: [] })
           else { setQ(reg.manual_code); }
         }} />}
     </div>
