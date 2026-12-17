@@ -1,5 +1,5 @@
 -- =====================================================================
--- INSTALAÇÃO COMPLETA DA BASE DE DADOS (migrações 001 a 007 juntas)
+-- INSTALAÇÃO COMPLETA DA BASE DE DADOS (migrações 001 a 008 juntas)
 -- Supabase → SQL Editor → New query → colar TODO este ficheiro → Run
 -- Pode ser executado mais do que uma vez sem perder dados (também serve
 -- para ATUALIZAR uma base de dados já instalada).
@@ -1930,5 +1930,25 @@ revoke execute on function public.checkin_participants(uuid, uuid[], jsonb, uuid
 revoke execute on function public.set_participant_name(uuid, text) from public, anon;
 grant execute on function public.checkin_participants(uuid, uuid[], jsonb, uuid) to authenticated;
 grant execute on function public.set_participant_name(uuid, text) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- =====================================================================
+-- 008 — Permissões da chave secreta (service_role)
+-- A função Netlify "manage-users" (criar operadores / redefinir
+-- palavras-passe) usa a chave service_role. Em projetos Supabase recentes
+-- este papel não recebe automaticamente privilégios nas tabelas, o que dava
+-- "permission denied for table profiles".
+-- Não destrutiva: só concede privilégios; não altera nem apaga dados.
+-- O service_role é usado apenas no servidor (Netlify), nunca no browser.
+-- =====================================================================
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+
+alter default privileges in schema public grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to service_role;
+alter default privileges in schema public grant execute on functions to service_role;
 
 notify pgrst, 'reload schema';
