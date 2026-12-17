@@ -54,3 +54,11 @@ Se o 504 voltar a aparecer: Supabase → *Logs* → *API / Postgres*, procurar �
 - `PGHOST=… tests/sql/run_006.sh` — atualização de uma base antiga com dados; nomes; credenciação individual e em grupo; duplicado bloqueado; idempotência; **12 postos em simultâneo no mesmo participante → 1 aceite, 11 recusados**; permissões (operador, intruso, anónimo); anulações; versão antiga do site; edição de totais; inscrição manual; reimportação (nomes manuais e credenciações preservados, sem duplicados); eliminação de dados pessoais.
 - Os testes SQL anteriores (`10`–`40`) continuam a passar sobre `INSTALAR_TUDO.sql`.
 - Interface testada em browser (1280, 820 e 390 px) com o simulador `tests/ui/`.
+
+## Migração 007 — nomes da inscrição nos lugares pendentes
+**Problema corrigido:** em inscrições que já tinham entradas registadas por quantidade, os lugares pendentes apareciam como «Convidado 1», «Convidado 2», mesmo havendo nomes na inscrição.
+
+**Regra nova:** os nomes da inscrição que ainda não estão atribuídos passam para os lugares pendentes **sempre que se sabe quem falta**. Exemplo: inscrição com 4 nomes, 2 entradas anteriores identificadas (Inês, Mónica) → os 2 lugares pendentes ficam «Raquel Correia» e «Francisco Leite». É recalculado sempre que um operador identifica uma entrada anterior.
+Quando não se sabe (ex.: 4 nomes livres e só 2 lugares pendentes porque as entradas anteriores não têm nome), nada é atribuído automaticamente; o operador vê os nomes da inscrição como botões e escolhe com um toque.
+
+**Como aplicar:** Supabase → SQL Editor → New query → colar `supabase/migrations/007_names_pending.sql` → Run (o aviso de operações «destrutivas» pode surgir; a migração só altera nomes de lugares **pendentes** vindos da inscrição — nunca credenciações nem nomes introduzidos no local). Depois correr a consulta de verificação acima (deve dar `0`), aprovar o PR e recarregar os postos.

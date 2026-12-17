@@ -119,3 +119,23 @@ export function matchParticipant(p, reg, q) {
   const hay = `${fold(p.name || p._label)} | ${reg ? fold(reg.adults_names) + ' | ' + (reg.reg_number ?? '') + ' | ' + fold(reg.manual_code) : ''}`
   return tokens.every((t) => hay.includes(t))
 }
+
+// Separação de nomes (igual à função SQL split_names, sem limite de lugares) — usada para sugestões
+const GENERIC = /^((e|mais|o|a|um|uma|outro|outra|meu|minha) )*(convidad[oa]s?|acompanhantes?|pessoas?|outr[oa]s?|amig[oa]s?|familiar(es)?|elementos?)$/
+export function splitNames(text) {
+  const clean = (x) => x.replace(/^[\s.\-_]+|[\s.\-_]+$/g, '')
+  const hard = String(text || '').replace(/[ \t]+/g, ' ').split(/\s*(?:[,;\n\r/+&|]|\s-\s)\s*/).map(clean)
+    .filter((x) => /[A-Za-zÀ-ÿ]/.test(x) && !/\d/.test(x) && !GENERIC.test(fold(x)))
+  return hard.flatMap((x) => x.split(/\s+e\s+/).map(clean).filter((y) => /[A-Za-zÀ-ÿ]/.test(y)))
+}
+
+/** Nomes da inscrição ainda não atribuídos a nenhum lugar desse tipo */
+export function unusedNames(reg, people, kind) {
+  const used = new Set(people.filter((p) => p.kind === kind && p.name).map((p) => fold(p.name)))
+  const seen = new Set()
+  return splitNames(kind === 'minor' ? reg.minors_names : reg.adults_names).filter((n) => {
+    const f = fold(n)
+    if (used.has(f) || seen.has(f)) return false
+    seen.add(f); return true
+  })
+}

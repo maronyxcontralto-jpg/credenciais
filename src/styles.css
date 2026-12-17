@@ -314,3 +314,5 @@ select.chip { appearance: auto; }
   .table-people td[data-label="Inscrição"] { grid-column: 1 / -1; }
   .table-people .clip { max-width: 100%; }
 }
+.psuggest { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 2px; }
+.chip-name { padding: 6px 12px; font-size: .92rem; min-height: 36px; }

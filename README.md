@@ -38,7 +38,7 @@ src/
   pages/                  Credenciação, Dashboard, Inscrições, Importar, Relatórios, Operadores, Configurações
   components/             cartão de inscrição, histórico, inscrição manual, UI
 supabase/
-  INSTALAR_TUDO.sql       instalação completa (= migrations/001..006)
+  INSTALAR_TUDO.sql       instalação completa (= migrations/001..007)
   migrations/             esquema, funções, importação, tempo real
   seed/primeiro_evento.sql
 netlify/functions/manage-users.mjs   criação de contas (usa a chave secreta só no servidor)
