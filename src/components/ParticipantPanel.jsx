@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { newOpId, rpc } from '../lib/supabase.js'
 import { useEvent } from '../lib/EventContext.jsx'
-import { partLabel } from '../lib/search.js'
+import { partLabel, unusedNames } from '../lib/search.js'
 import { useToast } from './Toast.jsx'
 import { fmtTime } from './ui.jsx'
 
@@ -54,6 +54,7 @@ export default function ParticipantPanel({ reg, hideMinors, onDone, autoFocusRef
   const canName = (p) => !(hideMinors && p.kind === 'minor') && (!p.name || member.canEditNames)
   const visible = people.filter((p) => filter === 'all' || (filter === 'in' ? p.checked_in_at : !p.checked_in_at))
   const firstPendingId = pending[0]?.id
+  const free = useMemo(() => ({ adult: unusedNames(reg, people, 'adult'), minor: unusedNames(reg, people, 'minor') }), [reg, people])
 
   const setDraft = (id, v) => setDrafts((d) => ({ ...d, [id]: v }))
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
@@ -158,6 +159,15 @@ export default function ParticipantPanel({ reg, hideMinors, onDone, autoFocusRef
                       <button className="btn btn-small" disabled={busy} onClick={() => saveName(p)}>{busy ? '…' : 'Guardar nome'}</button>
                     )}
                     {isEditing && <button className="btn btn-small btn-ghost" onClick={() => { setEditing(null); setDraft(p.id, undefined) }}>Cancelar</button>}
+                    {free[p.kind].length > 0 && (
+                      <div className="psuggest" aria-label="Nomes da inscrição por atribuir">
+                        <span className="muted small">Nomes da inscrição:</span>
+                        {free[p.kind].slice(0, 10).map((n) => (
+                          <button key={n} type="button" className={`chip chip-name ${drafts[p.id] === n ? 'active' : ''}`} disabled={busy || sending}
+                            onClick={() => setDraft(p.id, drafts[p.id] === n ? '' : n)}>{n}</button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <span className={`pname ${p.name ? '' : 'pname-guest'}`}>
