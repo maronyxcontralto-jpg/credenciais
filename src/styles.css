@@ -272,3 +272,45 @@ a { color: var(--accent); }
   .step-btn { width: 56px; height: 56px; }
 }
 @media (max-width: 420px) { .brand-text small { display: none; } .conn-text b { font-size: .8rem; } }
+
+/* ---------- Participantes (credenciação individual) ---------- */
+.ppanel { margin-top: 10px; }
+.chips-small { margin: 4px 0 8px; }
+.chips-small .chip { padding: 4px 10px; font-size: .9rem; }
+select.chip { appearance: auto; }
+.plist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.prow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid var(--line); min-height: 60px; }
+.prow:first-child { border-top: 0; }
+.prow-sel { background: var(--warn-bg); }
+.prow-done { background: var(--ok-bg); }
+.prow-empty { padding: 12px; }
+.pstate { flex: 0 0 40px; height: 40px; display: grid; place-items: center; cursor: pointer; }
+.pstate input { width: 26px; height: 26px; accent-color: var(--accent); cursor: pointer; }
+.pstate-done { border-radius: 50%; background: var(--ok); color: #fff; font-weight: 700; font-size: 1.2rem; width: 34px; height: 34px; flex-basis: 34px; margin: 0 3px; }
+.pmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pname { font-weight: 700; font-size: 1.08rem; word-break: break-word; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.pname-guest { font-style: italic; color: var(--muted); font-weight: 600; }
+.pkind { font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--brand); border: 1px solid currentColor; border-radius: 6px; padding: 0 5px; margin-left: 6px; font-style: normal; }
+@media (prefers-color-scheme: dark) { .pkind { color: var(--brand-light); } }
+.plink { font-size: .86rem; padding: 0; font-weight: 600; font-style: normal; }
+.pmeta { color: var(--muted); font-size: .84rem; }
+.pname-edit { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.pname-input { flex: 1 1 200px; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 2px solid var(--brand-light); background: var(--surface); font-size: 1rem; }
+.pname-input:focus { outline: none; border-color: var(--accent); }
+.pactions { flex: 0 0 auto; display: flex; gap: 6px; align-items: center; }
+.pactions .btn-primary { min-height: 48px; min-width: 124px; font-size: 1rem; }
+.pbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.table-people .clickable { cursor: pointer; }
+.table-people .clip { display: block; max-width: 340px; white-space: nowrap; -webkit-line-clamp: unset; }
+@media (max-width: 720px) {
+  .prow { flex-wrap: wrap; padding: 8px; }
+  .pmain { flex-basis: calc(100% - 56px); }
+  .pactions { flex: 1 1 100%; justify-content: flex-end; }
+  .pactions .btn-primary { flex: 1 1 auto; }
+  .pbar .btn-xl { flex: 1 1 100%; }
+  .table-people thead { display: none; }
+  .table-people tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .table-people td { border: 0; padding: 0; }
+  .table-people td[data-label="Inscrição"] { grid-column: 1 / -1; }
+  .table-people .clip { max-width: 100%; }
+}

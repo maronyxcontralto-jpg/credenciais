@@ -7,10 +7,14 @@ export function fold(s) {
     .trim()
 }
 
-export function buildIndex(reg) {
+export function buildIndex(reg, people) {
+  const ad = [], mi = []
+  for (const p of people || []) if (p.name) (p.kind === 'minor' ? mi : ad).push(p.name)
   return {
     names: fold(reg.adults_names),
     minors: fold(reg.minors_names),
+    people: fold(ad.join(' , ')),
+    peopleMinors: fold(mi.join(' , ')),
     email: fold(reg.email),
     number: reg.reg_number != null ? String(reg.reg_number) : '',
     code: fold(reg.manual_code),
@@ -32,7 +36,7 @@ export function searchRegistrations(list, query, limit = 30) {
   const out = []
   for (const reg of list) {
     const ix = reg._ix || (reg._ix = buildIndex(reg))
-    const all = `${ix.names} | ${ix.minors} | ${ix.email} | ${ix.number} | ${ix.code}`
+    const all = `${ix.names} | ${ix.minors} | ${ix.people || ''} | ${ix.peopleMinors || ''} | ${ix.email} | ${ix.number} | ${ix.code}`
     let ok = true, score = 0
     for (const t of tokens) {
       if (!all.includes(t)) { ok = false; break }
@@ -40,7 +44,8 @@ export function searchRegistrations(list, query, limit = 30) {
       if (ix.email === t) score += 500
       if (wordStart(ix.names, t)) score += 40
       else if (ix.names.includes(t)) score += 15
-      if (wordStart(ix.minors, t)) score += 20
+      else if (ix.people && wordStart(ix.people, t)) score += 35
+      if (wordStart(ix.minors, t) || (ix.peopleMinors && wordStart(ix.peopleMinors, t))) score += 20
       if (ix.email.startsWith(t)) score += 25
     }
     if (!ok) continue
@@ -79,3 +84,38 @@ export const FLAG_LABEL = {
 }
 
 export const regLabel = (r) => (r.source === 'manual' ? r.manual_code : `Nº ${r.reg_number}`)
+
+// ---------- Participantes (credenciação individual) ----------
+const KIND_ORDER = { adult: 0, minor: 1 }
+
+/** Agrupa por inscrição, ordena (adultos, depois menores) e acrescenta a etiqueta a mostrar */
+export function groupParticipants(iter) {
+  const g = new Map()
+  for (const p of iter) {
+    if (!g.has(p.registration_id)) g.set(p.registration_id, [])
+    g.get(p.registration_id).push(p)
+  }
+  for (const [k, arr] of g) {
+    arr.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.position - b.position)
+    let ga = 0, gm = 0
+    g.set(k, arr.map((p) => {
+      let label = p.name
+      if (!label) {
+        if (p.legacy && p.checked_in_at) label = p.kind === 'minor' ? 'Menor — entrada anterior (sem nome)' : 'Entrada anterior (sem nome)'
+        else label = p.kind === 'minor' ? `Menor ${++gm}` : `Convidado ${++ga}`
+      }
+      return { ...p, _label: label }
+    }))
+  }
+  return g
+}
+
+export const partLabel = (p, hideMinors) => (hideMinors && p.kind === 'minor' && p.name ? 'Menor (nome oculto)' : p._label || p.name || 'Participante')
+
+/** Pesquisa simples de participantes por nome (lista geral) */
+export function matchParticipant(p, reg, q) {
+  const tokens = fold(q).split(' ').filter(Boolean)
+  if (!tokens.length) return true
+  const hay = `${fold(p.name || p._label)} | ${reg ? fold(reg.adults_names) + ' | ' + (reg.reg_number ?? '') + ' | ' + fold(reg.manual_code) : ''}`
+  return tokens.every((t) => hay.includes(t))
+}

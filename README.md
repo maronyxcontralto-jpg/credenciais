@@ -8,12 +8,14 @@ Aplicação web para gestão de inscrições e credenciação à entrada de even
 - 📘 [`docs/GUIA_PUBLICACAO.md`](docs/GUIA_PUBLICACAO.md) — configuração passo a passo de Supabase, GitHub e Netlify
 - 🎟 [`docs/DIA_DO_EVENTO.md`](docs/DIA_DO_EVENTO.md) — procedimento da equipa e plano de contingência
 - 🧪 [`docs/TESTES.md`](docs/TESTES.md) — testes executados e checklist no site publicado
+- 👥 [`docs/MIGRACAO_006_PARTICIPANTES.md`](docs/MIGRACAO_006_PARTICIPANTES.md) — credenciação individual por participante (como aplicar a migração)
 - 🔁 [`docs/NOVOS_EVENTOS_E_BACKUP.md`](docs/NOVOS_EVENTOS_E_BACKUP.md) — novos eventos, backup e recuperação
 
 ## Tecnologia
 - **React 18 + Vite 5** (frontend) · **Supabase** (PostgreSQL, autenticação, Realtime, Row Level Security) · **Netlify** (alojamento + 1 função de servidor para gestão de contas) · **SheetJS** (leitura e escrita de Excel no browser).
 
 ## Funcionalidades
+- Credenciação individual por participante: cada pessoa com nome, estado, hora de entrada e operador; nomes de convidados introduzidos no momento; seleção de várias pessoas; lista geral de participantes com pesquisa, filtros e exportação.
 - Credenciação: pesquisa instantânea (nomes de qualquer participante, menores, email, nº), sem acentos/maiúsculas, check-in completo ou parcial, botões grandes, atalhos de teclado.
 - Validação no servidor: operações atómicas com bloqueio de linha, impossível exceder o inscrito, idempotência (repetir após falha de rede não duplica).
 - Importação inteligente do Excel: pré-visualização, novas/atualizadas/conflitos/duplicados/possíveis cancelamentos, preservação de check-ins e de inscrições manuais, transação única, reimportação sem duplicados, fusão que preserva correções feitas no site.
@@ -36,7 +38,7 @@ src/
   pages/                  Credenciação, Dashboard, Inscrições, Importar, Relatórios, Operadores, Configurações
   components/             cartão de inscrição, histórico, inscrição manual, UI
 supabase/
-  INSTALAR_TUDO.sql       instalação completa (= migrations/001..004)
+  INSTALAR_TUDO.sql       instalação completa (= migrations/001..006)
   migrations/             esquema, funções, importação, tempo real
   seed/primeiro_evento.sql
 netlify/functions/manage-users.mjs   criação de contas (usa a chave secreta só no servidor)

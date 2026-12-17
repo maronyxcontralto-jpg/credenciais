@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx'
 import { supabase } from './supabase.js'
 import { detectField } from './excel.js'
-import { FLAG_LABEL, STATE_LABEL, regState } from './search.js'
+import { FLAG_LABEL, STATE_LABEL, groupParticipants, partLabel, regState } from './search.js'
 
 async function fetchAll(table, eventId, cols, order = 'id') {
   const out = []
@@ -24,11 +24,40 @@ function autoWidth(ws, rows) {
   ws['!cols'] = widths.map((w) => ({ wch: w }))
 }
 
+const KIND = { adult: 'Adulto', minor: 'Menor' }
+const nameOrigin = (p) => (p.name_source === 'manual' ? 'Introduzido na credenciação' : p.name_source === 'import' ? 'Inscrição' : '')
+
+/** Linhas da lista de participantes (ordem e nomes já tratados) */
+function participantRows(items, hideMinors) {
+  return items.map(({ p, reg }) => [
+    partLabel(p, hideMinors), KIND[p.kind], reg.manual_code || reg.reg_number, reg.adults_names || '', reg.reg_type || '',
+    p.checked_in_at ? 'Credenciado' : reg.status === 'cancelled' ? 'Inscrição cancelada' : 'Pendente',
+    p.checked_in_at ? ts(p.checked_in_at) : '', p.checked_in_by_name || '',
+    p.legacy && p.checked_in_at ? 'Sim' : '', hideMinors && p.kind === 'minor' ? '' : nameOrigin(p),
+  ])
+}
+const PART_HEAD = ['Participante', 'Tipo', 'Inscrição (nº)', 'Nomes da inscrição', 'Tipo de inscrição', 'Estado', 'Data e hora de entrada', 'Operador', 'Entrada registada só por quantidade', 'Origem do nome']
+
+export function exportParticipants(event, items, { hideMinors, filterLabel } = {}) {
+  const data = [PART_HEAD, ...participantRows(items, hideMinors)]
+  const wb = XLSX.utils.book_new()
+  const ws = XLSX.utils.aoa_to_sheet(data)
+  autoWidth(ws, data)
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 0, c: PART_HEAD.length - 1 } }) }
+  XLSX.utils.book_append_sheet(wb, ws, 'Participantes')
+  XLSX.writeFile(wb, `Participantes_${safeName(filterLabel || 'todos')}_${safeName(event.name)}_${stamp()}.xlsx`)
+}
+
+async function fetchParticipants(eventId) {
+  try { return await fetchAll('participants', eventId, 'id,registration_id,kind,position,name,name_source,legacy,checked_in_at,checked_in_by_name') } catch { return null }
+}
+
 export async function exportResults(event) {
-  const [regs, checkins, moves] = await Promise.all([
+  const [regs, checkins, moves, parts] = await Promise.all([
     fetchAll('registrations', event.id, '*', 'created_at'),
     fetchAll('checkins', event.id, '*'),
     fetchAll('movements', event.id, '*'),
+    fetchParticipants(event.id),
   ])
   regs.sort((a, b) => (a.reg_number ?? 1e9) - (b.reg_number ?? 1e9) || String(a.manual_code).localeCompare(String(b.manual_code)))
 
@@ -94,10 +123,18 @@ export async function exportResults(event) {
   const mv = [['Data e hora', 'Movimento', 'Pessoas', 'Operador'], ...moves.map((m) => [ts(m.created_at), m.direction === 'out' ? 'Saída' : 'Reentrada', m.people, m.operator_name])]
 
   const wb = XLSX.utils.book_new()
-  for (const [name, data] of [['Inscrições', rows], ['Resumo', summary], ['Histórico de operações', hist], ['Saídas e reentradas', mv]]) {
+  const sheets = [['Inscrições', rows], ['Resumo', summary], ['Histórico de operações', hist], ['Saídas e reentradas', mv]]
+  if (parts) {
+    const hideMinors = !!event.settings?.hide_minors_names
+    const items = []
+    for (const [regId, ps] of groupParticipants(parts)) { const reg = regById.get(regId); if (reg) for (const p of ps) items.push({ p, reg }) }
+    items.sort((a, b) => (a.reg.reg_number ?? 1e9) - (b.reg.reg_number ?? 1e9) || String(a.reg.manual_code).localeCompare(String(b.reg.manual_code)))
+    sheets.splice(1, 0, ['Participantes', [PART_HEAD, ...participantRows(items, hideMinors)]])
+  }
+  for (const [name, data] of sheets) {
     const ws = XLSX.utils.aoa_to_sheet(data)
     autoWidth(ws, data)
-    if (name === 'Inscrições') ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 0, c: data[0].length - 1 } }) }
+    if (name === 'Inscrições' || name === 'Participantes') ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 0, c: data[0].length - 1 } }) }
     XLSX.utils.book_append_sheet(wb, ws, name)
   }
   XLSX.writeFile(wb, `Credenciacao_${safeName(event.name)}_${stamp()}.xlsx`)
