@@ -6,13 +6,30 @@ import { canResetPassword } from '../lib/permissions.mjs'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
+// O cliente Supabase recente exige WebSocket nativo (Node 22+) e rebenta em Node 20,
+// o que o Netlify devolvia como "Erro 502". Esta função não usa tempo real, por isso
+// passamos um transporte inerte para o cliente nunca precisar do WebSocket nativo.
+class NoRealtime { constructor () { throw new Error('Tempo real não é usado nesta função.') } }
+
 export default async (req) => {
+  try {
+    return await handle(req)
+  } catch (e) {
+    console.error('manage-users', e)
+    return json(500, { error: `Erro no servidor: ${e?.message || e}` })
+  }
+}
+
+async function handle (req) {
   if (req.method !== 'POST') return json(405, { error: 'Método não permitido.' })
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !key) return json(500, { error: 'A função não está configurada (falta SUPABASE_SERVICE_ROLE_KEY no Netlify).' })
 
-  const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+  const admin = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    realtime: { transport: globalThis.WebSocket || NoRealtime },
+  })
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
   const { data: who, error: whoErr } = await admin.auth.getUser(token)
   if (whoErr || !who?.user) return json(401, { error: 'Sessão inválida. Volte a entrar.' })
