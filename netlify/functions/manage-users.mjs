@@ -9,6 +9,16 @@ const json = (status, body) => new Response(JSON.stringify(body), { status, head
 // O cliente Supabase recente exige WebSocket nativo (Node 22+) e rebenta em Node 20,
 // o que o Netlify devolvia como "Erro 502". Esta função não usa tempo real, por isso
 // passamos um transporte inerte para o cliente nunca precisar do WebSocket nativo.
+// Identifica o tipo de chave: JWT antigo (campo "role") ou chaves novas sb_secret_/sb_publishable_.
+function serviceKeyRole (key) {
+  if (key.startsWith('sb_secret_')) return 'secret'
+  if (key.startsWith('sb_publishable_')) return 'publishable'
+  try {
+    const part = key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    return JSON.parse(Buffer.from(part, 'base64').toString('utf8')).role || 'unknown'
+  } catch { return 'unknown' }
+}
+
 class NoRealtime { constructor () { throw new Error('Tempo real não é usado nesta função.') } }
 
 export default async (req) => {
@@ -26,6 +36,11 @@ async function handle (req) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !key) return json(500, { error: 'A função não está configurada (falta SUPABASE_SERVICE_ROLE_KEY no Netlify).' })
 
+  const keyRole = serviceKeyRole(key)
+  if (keyRole !== 'service_role' && keyRole !== 'secret') {
+    return json(500, { error: 'Configuração do Netlify errada: a variável SUPABASE_SERVICE_ROLE_KEY não tem a chave "service_role" (secreta) da Supabase — parece ser a chave pública (anon). Corrija-a em Netlify → Site configuration → Environment variables e volte a publicar.' })
+  }
+
   const admin = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
     realtime: { transport: globalThis.WebSocket || NoRealtime },
@@ -40,10 +55,11 @@ async function handle (req) {
   if (!event_id) return json(400, { error: 'Evento em falta.' })
 
   // O utilizador que pede tem de ser administrador do evento (ou superadministrador)
-  const [{ data: prof }, { data: mem }] = await Promise.all([
+  const [{ data: prof, error: pErr }, { data: mem, error: mErr }] = await Promise.all([
     admin.from('profiles').select('is_superadmin').eq('id', who.user.id).maybeSingle(),
     admin.from('event_members').select('role,is_active').eq('event_id', event_id).eq('user_id', who.user.id).maybeSingle(),
   ])
+  if (pErr || mErr) return json(500, { error: `Não foi possível verificar as permissões: ${(pErr || mErr).message}` })
   if (!prof?.is_superadmin && !(mem?.role === 'admin' && mem?.is_active)) return json(403, { error: 'Apenas administradores do evento.' })
 
   if (action === 'create') {
